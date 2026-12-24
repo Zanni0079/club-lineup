@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com">
+<title>Club lineup</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0b121b;color:#f2f6fb;font:16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
+h2{font-size:18px;margin:0;overflow-wrap:anywhere}
+.dim{color:#9fb0c5;font-size:14px}
+.card{background:#131c28;border-radius:16px;padding:16px;margin-top:14px}
+.note{white-space:pre-wrap;overflow-wrap:anywhere}
+.rink{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:12px}
+.slot{grid-column:span 2;background:#1c2838;border-radius:12px;padding:10px 6px;text-align:center;min-height:66px;font-weight:600;font-size:15px;line-height:1.25;overflow-wrap:anywhere}
+.slot span{display:block;font-weight:400;margin-bottom:2px}.LD,.RD{grid-column:span 3}.G{grid-column:2/span 4}
+.slot b{color:#f0b94d}
+</style>
+</head>
+<body>
+<main><h1 id="club">Club lineup</h1><div id="status" class="dim" role="status">Loading…</div><div id="body"></div></main>
+<script>
+'use strict';
+const SLOTS = { '6s': ['LW', 'C', 'RW', 'LD', 'RD', 'G'], '3s': ['LW', 'C', 'D'] };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const $ = id => document.getElementById(id);
+let last = 0, shown = false;
+
+// GitHub's API is current right away; the page's own copy can lag a few minutes, so it is only the backup.
+async function read() {
+  const owner = location.hostname.split('.')[0], repo = location.pathname.split('/')[1];
+  if (location.hostname.endsWith('.github.io') && repo) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/lineup.json`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+      if (r.ok) return await r.json();
+    } catch (e) {}
+  }
+  const r = await fetch('lineup.json?t=' + Date.now(), { cache: 'no-store' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+function draw(d) {
+  const body = $('body');
+  if (!d) { $('status').textContent = 'No lineup posted yet.'; return; }
+  if (d.updatedAt < last) return;
+  last = d.updatedAt; shown = true;
+  document.title = d.club + ' lineup'; $('club').textContent = d.club;
+  $('status').textContent = 'Updated ' + new Date(d.updatedAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  body.replaceChildren();
+  if (d.note) { const c = el('section', 'card'); c.append(el('div', 'dim', 'Club note'), el('div', 'note', d.note)); body.append(c); }
+  if (!d.lineups.length) body.append(el('p', 'dim', 'No lineup posted right now.'));
+  for (const l of d.lineups) {
+    const c = el('section', 'card'), rink = el('div', 'rink');
+    for (const k of SLOTS[l.type] || []) {
+      const s = el('div', 'slot ' + k, ''), name = l.slots[k];
+      s.append(el('span', 'dim', k), name || 'Open'); if (!name) s.classList.add('dim');
+      if (name && d.letters[name]) s.append(' ', el('b', '', d.letters[name]));
+      rink.append(s);
+    }
+    c.append(el('h2', '', l.name), el('div', 'dim', l.type), rink); body.append(c);
+  }
+}
+async function refresh() { try { draw(await read()); } catch (e) { if (!shown) $('status').textContent = 'Could not load the lineup. Pull to refresh or try again soon.'; } }
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 120000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>
